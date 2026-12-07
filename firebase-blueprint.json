@@ -1,0 +1,336 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Personal writing goals, preferences, and isolated account profile for the authenticated writer.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "dailyWordGoal": { "type": "number" },
+        "weeklyWordGoal": { "type": "number" },
+        "activeDays": { "type": "array" },
+        "autoBackupEnabled": { "type": "boolean" },
+        "themePreference": { "type": "string", "enum": ["light", "dark"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "displayName", "email", "dailyWordGoal", "weeklyWordGoal",
+        "activeDays", "autoBackupEnabled", "themePreference", "createdAt", "updatedAt"
+      ]
+    },
+    "UserTeamMembership": {
+      "title": "UserTeamMembership",
+      "description": "Index document linking a user to a collaborative writing team they belong to.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "teamId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "joinedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "teamId", "teamName", "joinedAt"]
+    },
+    "WritingProject": {
+      "title": "WritingProject",
+      "description": "A manuscript, book, essay collection, or long-form writing project with a word target.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "genre": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 500 },
+        "targetWords": { "type": "number" },
+        "currentWords": { "type": "number" },
+        "deadline": { "type": "string", "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "paused", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "title", "genre", "description", "targetWords",
+        "currentWords", "deadline", "status", "createdAt", "updatedAt"
+      ]
+    },
+    "WritingSession": {
+      "title": "WritingSession",
+      "description": "A recorded writing session or daily word count log entry.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "dateKey": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$", "maxLength": 10 },
+        "wordCount": { "type": "number" },
+        "durationMinutes": { "type": "number" },
+        "note": { "type": "string", "maxLength": 400 },
+        "source": { "type": "string", "enum": ["editor", "manual"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "projectId", "dateKey", "wordCount",
+        "durationMinutes", "note", "source", "createdAt", "updatedAt"
+      ]
+    },
+    "WritingDocument": {
+      "title": "WritingDocument",
+      "description": "A written manuscript or chapter stored in the cloud with word count tracking and optional 3-level tab hierarchy.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "parentId": { "type": "string", "maxLength": 128 },
+        "sortOrder": { "type": "number" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "content": { "type": "string", "maxLength": 350000 },
+        "wordCount": { "type": "number" },
+        "backupCount": { "type": "number" },
+        "lastBackupWordCount": { "type": "number" },
+        "lastBackupAtMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "projectId", "title", "content", "wordCount",
+        "backupCount", "lastBackupWordCount", "lastBackupAtMs", "createdAt", "updatedAt"
+      ]
+    },
+    "DocumentBackup": {
+      "title": "DocumentBackup",
+      "description": "An immutable cloud-based snapshot of a written document.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "documentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "content": { "type": "string", "maxLength": 350000 },
+        "wordCount": { "type": "number" },
+        "trigger": { "type": "string", "enum": ["manual", "auto", "bulk", "pre-restore"] },
+        "summary": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "documentId", "title", "content",
+        "wordCount", "trigger", "summary", "createdAt"
+      ]
+    },
+    "ResourceItem": {
+      "title": "ResourceItem",
+      "description": "An online link, offline reference source, or research note linked to the writer's library.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "enum": ["online", "offline", "note"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "url": { "type": "string", "maxLength": 1000 },
+        "location": { "type": "string", "maxLength": 300 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "tags": { "type": "array" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "projectId", "kind", "title", "url",
+        "location", "content", "tags", "pinned", "createdAt", "updatedAt"
+      ]
+    },
+    "WritingTeam": {
+      "title": "WritingTeam",
+      "description": "A shared collaborative writing workspace with team word goals and invite access.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "sprintGoalWords": { "type": "number" },
+        "inviteCode": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "name", "description", "sprintGoalWords",
+        "inviteCode", "createdAt", "updatedAt"
+      ]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Shareable invite token mapping an invite code to a team without exposing team lists.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "teamName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "createdByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "defaultRole": { "type": "string", "enum": ["editor", "reviewer"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["teamId", "teamName", "createdByUid", "defaultRole", "createdAt"]
+    },
+    "TeamMember": {
+      "title": "TeamMember",
+      "description": "Authoritative team membership record with RBAC role and word contribution (PII-free).",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["owner", "editor", "reviewer"] },
+        "inviteCode": { "type": "string", "maxLength": 32 },
+        "wordsContributed": { "type": "number" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid", "displayName", "role", "inviteCode",
+        "wordsContributed", "joinedAt", "updatedAt"
+      ]
+    },
+    "TeamDocument": {
+      "title": "TeamDocument",
+      "description": "Real-time collaborative manuscript shared across team members.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "content": { "type": "string", "maxLength": 350000 },
+        "wordCount": { "type": "number" },
+        "lastEditedByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "lastEditedByName": { "type": "string", "maxLength": 120 },
+        "createdByUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "teamId", "title", "content", "wordCount", "lastEditedByUid",
+        "lastEditedByName", "createdByUid", "createdAt", "updatedAt"
+      ]
+    },
+    "TeamComment": {
+      "title": "TeamComment",
+      "description": "Review feedback comment attached to a collaborative team manuscript.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "documentId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "authorUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "body": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "resolved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "teamId", "documentId", "authorUid", "authorName",
+        "body", "resolved", "createdAt", "updatedAt"
+      ]
+    },
+    "TeamResource": {
+      "title": "TeamResource",
+      "description": "Shared online link, offline reference, or research note accessible to team members.",
+      "type": "object",
+      "properties": {
+        "teamId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "authorUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "authorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "kind": { "type": "string", "enum": ["online", "offline", "note"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "url": { "type": "string", "maxLength": 1000 },
+        "location": { "type": "string", "maxLength": 300 },
+        "content": { "type": "string", "maxLength": 50000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "teamId", "authorUid", "authorName", "kind", "title",
+        "url", "location", "content", "createdAt", "updatedAt"
+      ]
+    },
+    "EthnographyNote": {
+      "title": "EthnographyNote",
+      "description": "Structured ethnographic field study entry capturing field site, observation method, anonymized participants, thick description, analytical memos, and qualitative coding themes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "studyName": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "method": { "type": "string", "enum": ["observation", "interview", "memo", "artifact", "reflexivity"] },
+        "fieldSite": { "type": "string", "maxLength": 180 },
+        "participants": { "type": "string", "maxLength": 180 },
+        "observedDate": { "type": "string", "maxLength": 10 },
+        "fieldNotes": { "type": "string", "maxLength": 50000 },
+        "analysis": { "type": "string", "maxLength": 20000 },
+        "themes": { "type": "array" },
+        "consentStatus": { "type": "string", "enum": ["anonymized", "verbal-consent", "written-consent", "public-setting"] },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId", "projectId", "studyName", "title", "method",
+        "fieldSite", "participants", "observedDate", "fieldNotes",
+        "analysis", "themes", "consentStatus", "pinned", "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Isolated personal settings and goal preferences for each authenticated user."
+    },
+    "/users/{userId}/teamMemberships/{teamId}": {
+      "schema": { "$ref": "#/entities/UserTeamMembership" },
+      "description": "User-scoped index of collaborative teams the user belongs to."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/WritingProject" },
+      "description": "Writing projects owned by the authenticated user."
+    },
+    "/sessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/WritingSession" },
+      "description": "Daily writing word count logs owned by the authenticated user."
+    },
+    "/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/WritingDocument" },
+      "description": "Cloud-synced written manuscripts and chapters owned by the authenticated user."
+    },
+    "/documents/{documentId}/backups/{backupId}": {
+      "schema": { "$ref": "#/entities/DocumentBackup" },
+      "description": "Immutable cloud backup snapshots for a written document."
+    },
+    "/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/ResourceItem" },
+      "description": "Online links, offline source locations, and research notes owned by the authenticated user."
+    },
+    "/teams/{teamId}": {
+      "schema": { "$ref": "#/entities/WritingTeam" },
+      "description": "Collaborative writing teams gated by member subcollection."
+    },
+    "/teamInvites/{inviteCode}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Invite lookup records for joining a collaborative team."
+    },
+    "/teams/{teamId}/members/{memberId}": {
+      "schema": { "$ref": "#/entities/TeamMember" },
+      "description": "Master Gate RBAC membership list for a team."
+    },
+    "/teams/{teamId}/documents/{documentId}": {
+      "schema": { "$ref": "#/entities/TeamDocument" },
+      "description": "Collaborative shared manuscripts inside a team."
+    },
+    "/teams/{teamId}/documents/{documentId}/comments/{commentId}": {
+      "schema": { "$ref": "#/entities/TeamComment" },
+      "description": "Review comments on a collaborative team manuscript."
+    },
+    "/teams/{teamId}/resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/TeamResource" },
+      "description": "Shared online/offline resources and notes inside a team."
+    },
+    "/ethnographies/{ethnographyId}": {
+      "schema": { "$ref": "#/entities/EthnographyNote" },
+      "description": "Ethnographic fieldnotes, interview logs, cultural observations, and analytical memos owned by the authenticated user."
+    }
+  }
+}

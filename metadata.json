@@ -1,0 +1,8 @@
+{
+  "name": "Draftline",
+  "description": "A personal writing progress tracker with word count analytics, daily goal settings, online and offline resource links, real-time multi-device sync, and cloud-based manuscript backups.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

@@ -1,0 +1,828 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 4.1: Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Pillar 3: Global Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwnerId(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidDateKey(val) {
+      return val is string && val.size() == 10 && val.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidProjectRef(projectId) {
+      return projectId is string
+        && projectId.size() <= 128
+        && (
+          projectId == ''
+          || (
+            isValidId(projectId)
+            && exists(/databases/$(database)/documents/projects/$(projectId))
+            && get(/databases/$(database)/documents/projects/$(projectId)).data.ownerId == request.auth.uid
+          )
+        );
+    }
+
+    function isValidParentDocumentRef(documentId, parentId) {
+      return parentId is string
+        && parentId.size() <= 128
+        && (
+          parentId == ''
+          || (
+            parentId != documentId
+            && isValidId(parentId)
+            && existsAfter(/databases/$(database)/documents/documents/$(parentId))
+            && getAfter(/databases/$(database)/documents/documents/$(parentId)).data.ownerId == request.auth.uid
+          )
+        );
+    }
+
+    // Team RBAC Master Gate Helpers (Pillar 1 & 4)
+    function isTeamMember(teamId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+    }
+
+    function teamMemberRole(teamId) {
+      return get(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid)).data.role;
+    }
+
+    function isTeamOwner(teamId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/teams/$(teamId))
+        && get(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid;
+    }
+
+    function isTeamEditorOrOwner(teamId) {
+      return isTeamMember(teamId) && teamMemberRole(teamId) in ['owner', 'editor'];
+    }
+
+    // Personal Entity Validators (Pillar 2: Validation Blueprints)
+    function isValidUserSettings(data) {
+      return data.keys().hasAll([
+          'ownerId', 'displayName', 'email', 'dailyWordGoal',
+          'weeklyWordGoal', 'activeDays', 'autoBackupEnabled',
+          'themePreference', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'displayName', 'email', 'dailyWordGoal',
+          'weeklyWordGoal', 'activeDays', 'autoBackupEnabled',
+          'themePreference', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 200
+        && data.dailyWordGoal is number && data.dailyWordGoal >= 50 && data.dailyWordGoal <= 50000
+        && data.weeklyWordGoal is number && data.weeklyWordGoal >= 50 && data.weeklyWordGoal <= 350000
+        && data.activeDays is list && data.activeDays.size() <= 7
+        && (data.activeDays.size() == 0 || (data.activeDays[0] is number && data.activeDays[0] >= 0 && data.activeDays[0] <= 6))
+        && data.autoBackupEnabled is bool
+        && data.themePreference in ['light', 'dark']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserTeamMembership(data, teamId) {
+      return data.keys().hasAll(['ownerId', 'teamId', 'teamName', 'joinedAt'])
+        && data.keys().hasOnly(['ownerId', 'teamId', 'teamName', 'joinedAt'])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.teamId is string
+        && data.teamId == teamId
+        && data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 120
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll([
+          'ownerId', 'title', 'genre', 'description',
+          'targetWords', 'currentWords', 'deadline', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'genre', 'description',
+          'targetWords', 'currentWords', 'deadline', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.genre is string && data.genre.size() <= 60
+        && data.description is string && data.description.size() <= 500
+        && data.targetWords is number && data.targetWords >= 100 && data.targetWords <= 2000000
+        && data.currentWords is number && data.currentWords >= 0 && data.currentWords <= 5000000
+        && data.deadline is string && data.deadline.size() <= 20
+        && data.status in ['active', 'paused', 'completed']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSession(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'dateKey', 'wordCount',
+          'durationMinutes', 'note', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'dateKey', 'wordCount',
+          'durationMinutes', 'note', 'source', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId.size() <= 128
+        && isValidDateKey(data.dateKey)
+        && data.wordCount is number && data.wordCount >= 1 && data.wordCount <= 250000
+        && data.durationMinutes is number && data.durationMinutes >= 0 && data.durationMinutes <= 1440
+        && data.note is string && data.note.size() <= 400
+        && data.source in ['editor', 'manual']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocument(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'title', 'content',
+          'wordCount', 'backupCount', 'lastBackupWordCount',
+          'lastBackupAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'parentId', 'sortOrder', 'title', 'content',
+          'wordCount', 'backupCount', 'lastBackupWordCount',
+          'lastBackupAtMs', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId.size() <= 128
+        && (!('parentId' in data) || (data.parentId is string && data.parentId.size() <= 128))
+        && (!('sortOrder' in data) || (data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 100000))
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.content is string && data.content.size() <= 350000
+        && data.wordCount is number && data.wordCount >= 0 && data.wordCount <= 250000
+        && data.backupCount is number && data.backupCount >= 0 && data.backupCount <= 10000
+        && data.lastBackupWordCount is number && data.lastBackupWordCount >= 0 && data.lastBackupWordCount <= 250000
+        && data.lastBackupAtMs is number && data.lastBackupAtMs >= 0
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidDocumentBackup(data, documentId) {
+      return data.keys().hasAll([
+          'ownerId', 'documentId', 'title', 'content',
+          'wordCount', 'trigger', 'summary', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'documentId', 'title', 'content',
+          'wordCount', 'trigger', 'summary', 'createdAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.documentId is string
+        && data.documentId == documentId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.content is string && data.content.size() <= 350000
+        && data.wordCount is number && data.wordCount >= 0 && data.wordCount <= 250000
+        && data.trigger in ['manual', 'auto', 'bulk', 'pre-restore']
+        && data.summary is string && data.summary.size() <= 240
+        && data.createdAt is timestamp;
+    }
+
+    function isValidResource(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'kind', 'title', 'url',
+          'location', 'content', 'tags', 'pinned', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'kind', 'title', 'url',
+          'location', 'content', 'tags', 'pinned', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId.size() <= 128
+        && data.kind in ['online', 'offline', 'note']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.url is string && data.url.size() <= 1000
+        && data.location is string && data.location.size() <= 300
+        && data.content is string && data.content.size() <= 50000
+        && data.tags is list && data.tags.size() <= 8
+        && (data.tags.size() == 0 || (data.tags[0] is string && data.tags[0].size() <= 40))
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEthnographyNote(data) {
+      return data.keys().hasAll([
+          'ownerId', 'projectId', 'studyName', 'title', 'method',
+          'fieldSite', 'participants', 'observedDate', 'fieldNotes',
+          'analysis', 'themes', 'consentStatus', 'pinned',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'projectId', 'studyName', 'title', 'method',
+          'fieldSite', 'participants', 'observedDate', 'fieldNotes',
+          'analysis', 'themes', 'consentStatus', 'pinned',
+          'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && data.projectId is string && data.projectId.size() <= 128
+        && data.studyName is string && data.studyName.size() >= 1 && data.studyName.size() <= 140
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.method in ['observation', 'interview', 'memo', 'artifact', 'reflexivity']
+        && data.fieldSite is string && data.fieldSite.size() <= 180
+        && data.participants is string && data.participants.size() <= 180
+        && isValidDateKey(data.observedDate)
+        && data.fieldNotes is string && data.fieldNotes.size() <= 50000
+        && data.analysis is string && data.analysis.size() <= 20000
+        && data.themes is list && data.themes.size() <= 8
+        && (data.themes.size() == 0 || (data.themes[0] is string && data.themes[0].size() <= 40))
+        && data.consentStatus in ['anonymized', 'verbal-consent', 'written-consent', 'public-setting']
+        && data.pinned is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Team Entity Validators
+    function isValidTeam(data) {
+      return data.keys().hasAll([
+          'ownerId', 'name', 'description', 'sprintGoalWords',
+          'inviteCode', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'name', 'description', 'sprintGoalWords',
+          'inviteCode', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.description is string && data.description.size() <= 400
+        && data.sprintGoalWords is number && data.sprintGoalWords >= 100 && data.sprintGoalWords <= 5000000
+        && data.inviteCode is string && data.inviteCode.size() >= 4 && data.inviteCode.size() <= 32
+        && data.inviteCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamInvite(data) {
+      return data.keys().hasAll(['teamId', 'teamName', 'createdByUid', 'defaultRole', 'createdAt'])
+        && data.keys().hasOnly(['teamId', 'teamName', 'createdByUid', 'defaultRole', 'createdAt'])
+        && data.teamId is string && isValidId(data.teamId)
+        && data.teamName is string && data.teamName.size() >= 1 && data.teamName.size() <= 120
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdByUid == request.auth.uid
+        && data.defaultRole in ['editor', 'reviewer']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeamMember(data, memberId) {
+      return data.keys().hasAll([
+          'uid', 'displayName', 'role', 'inviteCode',
+          'wordsContributed', 'joinedAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'displayName', 'role', 'inviteCode',
+          'wordsContributed', 'joinedAt', 'updatedAt'
+        ])
+        && data.uid is string && isValidId(data.uid) && data.uid == memberId
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['owner', 'editor', 'reviewer']
+        && data.inviteCode is string && data.inviteCode.size() <= 32
+        && data.wordsContributed is number && data.wordsContributed >= 0 && data.wordsContributed <= 10000000
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamDocument(data, teamId) {
+      return data.keys().hasAll([
+          'teamId', 'title', 'content', 'wordCount',
+          'lastEditedByUid', 'lastEditedByName', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'teamId', 'title', 'content', 'wordCount',
+          'lastEditedByUid', 'lastEditedByName', 'createdByUid',
+          'createdAt', 'updatedAt'
+        ])
+        && data.teamId is string && data.teamId == teamId
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.content is string && data.content.size() <= 350000
+        && data.wordCount is number && data.wordCount >= 0 && data.wordCount <= 250000
+        && data.lastEditedByUid is string && isValidId(data.lastEditedByUid)
+        && data.lastEditedByUid == request.auth.uid
+        && data.lastEditedByName is string && data.lastEditedByName.size() >= 1 && data.lastEditedByName.size() <= 120
+        && data.createdByUid is string && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamComment(data, teamId, documentId) {
+      return data.keys().hasAll([
+          'teamId', 'documentId', 'authorUid', 'authorName',
+          'body', 'resolved', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'teamId', 'documentId', 'authorUid', 'authorName',
+          'body', 'resolved', 'createdAt', 'updatedAt'
+        ])
+        && data.teamId is string && data.teamId == teamId
+        && data.documentId is string && data.documentId == documentId
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.body is string && data.body.size() >= 1 && data.body.size() <= 2000
+        && data.resolved is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTeamResource(data, teamId) {
+      return data.keys().hasAll([
+          'teamId', 'authorUid', 'authorName', 'kind',
+          'title', 'url', 'location', 'content', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'teamId', 'authorUid', 'authorName', 'kind',
+          'title', 'url', 'location', 'content', 'createdAt', 'updatedAt'
+        ])
+        && data.teamId is string && data.teamId == teamId
+        && data.authorUid is string && isValidId(data.authorUid)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 120
+        && data.kind in ['online', 'offline', 'note']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 180
+        && data.url is string && data.url.size() <= 1000
+        && data.location is string && data.location.size() <= 300
+        && data.content is string && data.content.size() <= 50000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // 1. User Settings (PII strictly isolated to owner) & Team Index
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwnerId(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && userId == request.auth.uid
+        && isValidUserSettings(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserSettings(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'email', 'dailyWordGoal', 'weeklyWordGoal',
+          'activeDays', 'autoBackupEnabled', 'themePreference', 'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /teamMemberships/{teamId} {
+        allow get: if isValidId(userId) && isValidId(teamId) && isOwnerId(userId);
+        allow list: if isValidId(userId) && isOwnerId(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(teamId)
+          && userId == request.auth.uid
+          && isValidUserTeamMembership(incoming(), teamId)
+          && incoming().joinedAt == request.time
+          && existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(userId));
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(teamId)
+          && (userId == request.auth.uid || isTeamOwner(teamId));
+      }
+    }
+
+    // 2. Writing Projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'completed'
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'genre', 'description', 'targetWords', 'currentWords', 'deadline', 'status', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentWords', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(projectId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 3. Writing Sessions
+    match /sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(sessionId)
+        && isValidSession(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId);
+      allow update: if isVerifiedUser()
+        && isValidId(sessionId)
+        && isValidSession(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId)
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'projectId', 'dateKey', 'wordCount', 'durationMinutes', 'note', 'source', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(sessionId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 4. Written Documents & Cloud Backups
+    match /documents/{documentId} {
+      allow get: if isValidId(documentId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(documentId)
+        && isValidDocument(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId)
+        && (!('parentId' in incoming()) || isValidParentDocumentRef(documentId, incoming().parentId));
+      allow update: if isVerifiedUser()
+        && isValidId(documentId)
+        && isValidDocument(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId)
+        && (!('parentId' in incoming()) || isValidParentDocumentRef(documentId, incoming().parentId))
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'projectId', 'title', 'content', 'wordCount', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'projectId', 'title', 'content', 'wordCount',
+            'backupCount', 'lastBackupWordCount', 'lastBackupAtMs', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'backupCount', 'lastBackupWordCount', 'lastBackupAtMs', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'parentId', 'sortOrder', 'projectId', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(documentId)
+        && existing().ownerId == request.auth.uid;
+
+      match /backups/{backupId} {
+        allow get: if isValidId(documentId)
+          && isValidId(backupId)
+          && isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/documents/$(documentId)).data.ownerId == request.auth.uid;
+        allow list: if isValidId(documentId)
+          && isSignedIn()
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/documents/$(documentId)).data.ownerId == request.auth.uid;
+        allow create: if isVerifiedUser()
+          && isValidId(documentId)
+          && isValidId(backupId)
+          && isValidDocumentBackup(incoming(), documentId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/documents/$(documentId))
+          && get(/databases/$(database)/documents/documents/$(documentId)).data.ownerId == request.auth.uid;
+        allow update: if false;
+        allow delete: if isVerifiedUser()
+          && isValidId(documentId)
+          && isValidId(backupId)
+          && existing().ownerId == request.auth.uid
+          && get(/databases/$(database)/documents/documents/$(documentId)).data.ownerId == request.auth.uid;
+      }
+    }
+
+    // 5. Personal Online & Offline Resources + Research Notes
+    match /resources/{resourceId} {
+      allow get: if isValidId(resourceId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(resourceId)
+        && isValidResource(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId);
+      allow update: if isVerifiedUser()
+        && isValidId(resourceId)
+        && isValidResource(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'projectId', 'kind', 'title', 'url', 'location', 'content', 'tags', 'pinned', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(resourceId)
+        && existing().ownerId == request.auth.uid;
+    }
+
+    // 6. Team Invites (Get by exact invite code only; never listable)
+    match /teamInvites/{inviteCode} {
+      allow get: if isSignedIn() && isValidId(inviteCode);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && isValidTeamInvite(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isTeamOwner(incoming().teamId)
+          || getAfter(/databases/$(database)/documents/teams/$(incoming().teamId)).data.ownerId == request.auth.uid
+        );
+      allow update: if false;
+      allow delete: if isVerifiedUser()
+        && isValidId(inviteCode)
+        && existing().createdByUid == request.auth.uid;
+    }
+
+    // 7. Collaborative Writing Teams (Master Gate via /members/{uid})
+    match /teams/{teamId} {
+      allow get: if isValidId(teamId) && isTeamMember(teamId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(teamId)
+        && isValidTeam(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/teams/$(teamId)/members/$(request.auth.uid));
+      allow update: if isVerifiedUser()
+        && isValidId(teamId)
+        && isValidTeam(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'description', 'sprintGoalWords', 'inviteCode', 'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(teamId)
+        && existing().ownerId == request.auth.uid;
+
+      // Team Members Roster (PII-free; strict self-assigned role guard)
+      match /members/{memberId} {
+        allow get: if isValidId(teamId) && isValidId(memberId) && isTeamMember(teamId);
+        allow list: if isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(memberId)
+          && memberId == request.auth.uid
+          && isValidTeamMember(incoming(), memberId)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && (
+            // Branch A: Team creator bootstrapping as owner
+            (
+              incoming().role == 'owner'
+              && incoming().inviteCode == ''
+              && getAfter(/databases/$(database)/documents/teams/$(teamId)).data.ownerId == request.auth.uid
+            )
+            ||
+            // Branch B: Joining via valid invite code (cannot self-assign owner)
+            (
+              incoming().role in ['editor', 'reviewer']
+              && isValidId(incoming().inviteCode)
+              && exists(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode))
+              && get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.teamId == teamId
+              && incoming().role == get(/databases/$(database)/documents/teamInvites/$(incoming().inviteCode)).data.defaultRole
+            )
+          );
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(memberId)
+          && isValidTeamMember(incoming(), memberId)
+          && incoming().uid == existing().uid
+          && incoming().inviteCode == existing().inviteCode
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && (
+            // Tier 1: Team owner manages non-owner member roles
+            (
+              isTeamOwner(teamId)
+              && existing().role != 'owner'
+              && incoming().role in ['editor', 'reviewer']
+              && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+            )
+            ||
+            // Tier 2: Member updates own displayName or contributed word count
+            (
+              memberId == request.auth.uid
+              && isTeamMember(teamId)
+              && incoming().role == existing().role
+              && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'wordsContributed', 'updatedAt'])
+            )
+          );
+        allow delete: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(memberId)
+          && (
+            (memberId == request.auth.uid && existing().role != 'owner')
+            || (isTeamOwner(teamId) && existing().role != 'owner')
+          );
+      }
+
+      // Collaborative Team Manuscripts
+      match /documents/{documentId} {
+        allow get: if isValidId(teamId) && isValidId(documentId) && isTeamMember(teamId);
+        allow list: if isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(documentId)
+          && isTeamEditorOrOwner(teamId)
+          && isValidTeamDocument(incoming(), teamId)
+          && incoming().createdByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(documentId)
+          && isTeamEditorOrOwner(teamId)
+          && isValidTeamDocument(incoming(), teamId)
+          && incoming().teamId == existing().teamId
+          && incoming().createdByUid == existing().createdByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'content', 'wordCount', 'lastEditedByUid', 'lastEditedByName', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(documentId)
+          && (isTeamOwner(teamId) || (isTeamEditorOrOwner(teamId) && existing().createdByUid == request.auth.uid));
+
+        // Review Comments (All team members including reviewers can post/read)
+        match /comments/{commentId} {
+          allow get: if isValidId(teamId) && isValidId(documentId) && isValidId(commentId) && isTeamMember(teamId);
+          allow list: if isValidId(teamId) && isValidId(documentId) && isTeamMember(teamId);
+          allow create: if isVerifiedUser()
+            && isValidId(teamId)
+            && isValidId(documentId)
+            && isValidId(commentId)
+            && isTeamMember(teamId)
+            && exists(/databases/$(database)/documents/teams/$(teamId)/documents/$(documentId))
+            && isValidTeamComment(incoming(), teamId, documentId)
+            && incoming().authorUid == request.auth.uid
+            && incoming().resolved == false
+            && incoming().createdAt == request.time
+            && incoming().updatedAt == request.time;
+          allow update: if isVerifiedUser()
+            && isValidId(teamId)
+            && isValidId(documentId)
+            && isValidId(commentId)
+            && isTeamMember(teamId)
+            && isValidTeamComment(incoming(), teamId, documentId)
+            && incoming().teamId == existing().teamId
+            && incoming().documentId == existing().documentId
+            && incoming().authorUid == existing().authorUid
+            && incoming().authorName == existing().authorName
+            && incoming().createdAt == existing().createdAt
+            && incoming().updatedAt == request.time
+            && (
+              (
+                existing().authorUid == request.auth.uid
+                && incoming().diff(existing()).affectedKeys().hasOnly(['body', 'resolved', 'updatedAt'])
+              )
+              ||
+              (
+                isTeamEditorOrOwner(teamId)
+                && incoming().diff(existing()).affectedKeys().hasOnly(['resolved', 'updatedAt'])
+              )
+            );
+          allow delete: if isVerifiedUser()
+            && isValidId(teamId)
+            && isValidId(documentId)
+            && isValidId(commentId)
+            && (existing().authorUid == request.auth.uid || isTeamOwner(teamId));
+        }
+      }
+
+      // Shared Team Resources & Notes
+      match /resources/{resourceId} {
+        allow get: if isValidId(teamId) && isValidId(resourceId) && isTeamMember(teamId);
+        allow list: if isValidId(teamId) && isTeamMember(teamId);
+        allow create: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(resourceId)
+          && isTeamEditorOrOwner(teamId)
+          && isValidTeamResource(incoming(), teamId)
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(resourceId)
+          && isTeamEditorOrOwner(teamId)
+          && isValidTeamResource(incoming(), teamId)
+          && incoming().teamId == existing().teamId
+          && incoming().authorUid == existing().authorUid
+          && incoming().authorName == existing().authorName
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'kind', 'title', 'url', 'location', 'content', 'updatedAt'
+          ]);
+        allow delete: if isVerifiedUser()
+          && isValidId(teamId)
+          && isValidId(resourceId)
+          && (isTeamOwner(teamId) || (isTeamEditorOrOwner(teamId) && existing().authorUid == request.auth.uid));
+      }
+    }
+
+    // 8. Ethnographic Fieldnotes & Studies
+    match /ethnographies/{ethnographyId} {
+      allow get: if isValidId(ethnographyId) && isOwnerId(existing().ownerId);
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isVerifiedUser()
+        && isValidId(ethnographyId)
+        && isValidEthnographyNote(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId);
+      allow update: if isVerifiedUser()
+        && isValidId(ethnographyId)
+        && isValidEthnographyNote(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && isValidProjectRef(incoming().projectId)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'projectId', 'studyName', 'title', 'method', 'fieldSite',
+            'participants', 'observedDate', 'fieldNotes', 'analysis',
+            'themes', 'consentStatus', 'pinned', 'updatedAt'
+          ])
+          ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['pinned', 'updatedAt'])
+        );
+      allow delete: if isVerifiedUser()
+        && isValidId(ethnographyId)
+        && existing().ownerId == request.auth.uid;
+    }
+  }
+}
